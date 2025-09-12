@@ -11,10 +11,6 @@
 // но в рамках нашего задания хотелось бы более наглядного результата, поэтому мы решились на этот шаг, ради видимого результата.
 // А вообще, обычно используют временные файлы.
 // Записать в локальный файл результат конвертации строки.
-// Для генерации имени файла вы можете использовать время с помощью time.Now().UTC().String().
-// Чтобы получить расширения файла, используйте filepath.Ext().
-// Вернуть результат конвертации строки.
-// Там, где это необходимо, обработайте возможные ошибки. Статус при возникновении ошибок http.StatusInternalServerError.
 
 package handlers
 
@@ -50,7 +46,7 @@ func ViewHandler(writer http.ResponseWriter, request *http.Request) {
 // https://dev.to/coderonfleek/file-uploads-with-htmx-and-golang-57ad
 // ensureUploadDir создает директорию для загрузки, если она не существует
 func ensureUploadDir() (string, error) {
-	uploadDir := "./files/tempFiles"
+	uploadDir := "../files/tempFiles"
 	if err := os.MkdirAll(uploadDir, 0755); err != nil {
 		return "", fmt.Errorf("failed to create upload directory: %v", err)
 	}
@@ -76,7 +72,6 @@ func HandleUpload(w http.ResponseWriter, r *http.Request) {
 
 	// Получаем загруженный файл из формы
 	// После получения файла из формы
-
 	file, handler, err := r.FormFile("myFile") // "myFile" is the name attribute of the input type="file"
 	if err != nil {
 		http.Error(w, "Ошибка получения файла", http.StatusBadRequest)
@@ -86,12 +81,9 @@ func HandleUpload(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 	// Создаем сканер для построчного чтения файла
 	scanner := bufio.NewScanner(file)
-	var strFile string // строка для хранения содержимого файла
+	var firstLine string // строка для хранения содержимого файла
 	if scanner.Scan() {
-		firstLine := scanner.Text()
-		strFile = firstLine
-		// Теперь можно использовать firstLine
-		fmt.Println("Первая строка:", firstLine)
+		firstLine = scanner.Text()
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -103,10 +95,9 @@ func HandleUpload(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "File Size: %d bytes\n", handler.Size)
 	fmt.Fprintf(w, "MIME Header: %s\n", handler.Header.Get("Content-Type"))
 
-	fmt.Fprintf(w, "File Content: %s\n", strFile)
+	fmt.Fprintf(w, "File Content: %s\n", firstLine)
 	// сохраняем строку в новый файл
-	// Define the file path and the string to write
-	strFileAfterConvert, err := service.Convert(strFile)
+	strFileAfterConvert, err := service.Convert(firstLine)
 	if err != nil {
 		http.Error(w, "Ошибка конвертации файла", http.StatusInternalServerError)
 		return
@@ -125,7 +116,6 @@ func HandleUpload(w http.ResponseWriter, r *http.Request) {
 
 	// Для генерации имени файла используем текущее время
 	// filepath.Ext() используется для получения расширения файла
-	// Права доступа 0644: чтение и запись для владельца, только чтение для остальных
 	f, err := os.Create(filePath)
 	if err != nil {
 		http.Error(w, "Ошибка сервера: не удалось создать файл", http.StatusInternalServerError)
