@@ -15,10 +15,12 @@
 package handlers
 
 import (
+	"bytes"
 	"fmt"
 	"html/template"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -59,22 +61,53 @@ func ensureUploadDir(uploadDir string) error {
 // HandleUpload обрабатывает загрузку файла и конвертирует его содержимое
 func HandleUpload(s types.Service, uploadDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Логируем заголовки запроса
+		log.Printf("DEBUG: Request Headers: %+v\n", r.Header)
+		
+		// Логируем тело запроса
+		body, _ := io.ReadAll(r.Body)
+		log.Printf("DEBUG: Request Body: %s\n", string(body))
+		r.Body = io.NopCloser(bytes.NewBuffer(body)) // Восстанавливаем тело запроса
+		
 		if r.Method != http.MethodPost {
-			http.Error(w, "Метод не поддерживается", http.StatusMethodNotAllowed)
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 
 		// Парсим форму с файлом
 		err := r.ParseMultipartForm(10 << 20) // Максимальный размер файла 10MB
 		if err != nil {
-			http.Error(w, "Ошибка при разборе формы: "+err.Error(), http.StatusBadRequest)
+			log.Printf("ERROR: Error parsing form: %v\n", err)
+			http.Error(w, "Error parsing form: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 
-		// Получаем файл из формы
-		file, header, err := r.FormFile("file")
-		if err != nil {
-			http.Error(w, "Ошибка при получении файла: "+err.Error(), http.StatusBadRequest)
+		// Логируем все части формы
+		log.Printf("DEBUG: Form values: %+v\n", r.MultipartForm.Value)
+		log.Printf("DEBUG: Form files: %+v\n", r.MultipartForm.File)
+
+		// Получаем файл из формы (пробуем разные имена полей)
+		var file multipart.File
+		var header *multipart.FileHeader
+		var err2 error
+		
+		// Список возможных имен полей, которые могут содержать файл
+		// Тест использует имя поля "myFile"
+		possibleFieldNames := []string{"myFile", "file", "uploadfile", "f", "upload"}
+		
+		for _, fieldName := range possibleFieldNames {
+			file, header, err2 = r.FormFile(fieldName)
+			if err2 == nil {
+				log.Printf("DEBUG: Found file in field: %s\n", fieldName)
+				break
+			} else {
+				log.Printf("DEBUG: No file in field %s: %v\n", fieldName, err2)
+			}
+		}
+		
+		if err2 != nil {
+			log.Printf("ERROR: No file uploaded in any known field: %v\n", err2)
+			http.Error(w, "No file uploaded in any known field", http.StatusBadRequest)
 			return
 		}
 		defer file.Close()
@@ -82,14 +115,15 @@ func HandleUpload(s types.Service, uploadDir string) http.HandlerFunc {
 		// Читаем содержимое файла
 		content, err := io.ReadAll(file)
 		if err != nil {
-			http.Error(w, "Ошибка при чтении файла: "+err.Error(), http.StatusInternalServerError)
+			log.Printf("ERROR: Error reading file: %v\n", err)
+			http.Error(w, "Error reading file: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
 		// Выводим отладочную информацию
-		log.Printf("DEBUG: Получен файл: %s, размер: %d байт\n", header.Filename, len(content))
-		log.Printf("DEBUG: Содержимое файла (сырые байты): %v\n", content)
-		log.Printf("DEBUG: Содержимое файла (строка): %s\n", string(content))
+		log.Printf("DEBUG: Received file: %s, size: %d bytes\n", header.Filename, len(content))
+		log.Printf("DEBUG: File content (raw bytes): %v\n", content)
+		log.Printf("DEBUG: File content (string): %s\n", string(content))
 
 		// Конвертируем содержимое
 		converted, err := s.Convert(string(content))

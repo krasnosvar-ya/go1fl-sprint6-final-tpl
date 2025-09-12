@@ -17,6 +17,8 @@
 # run tests locally
 go test -v -run=TestSprint6Final
 
+# in docker
+docker run --rm -v $(pwd):/app -w /app golang:1.24 sh -c "wget -q https://github.com/Yandex-Practicum/go-autotests/releases/download/v0.13.2/firstfloortest -O /usr/local/bin/firstfloortest && chmod +x /usr/local/bin/firstfloortest && go build -o cmd/server cmd/main.go && firstfloortest -test.v -test.run=^TestSprint6Final$ -server-binary-path=cmd/server"
 
 # build server ( in project root dir)
 go build -o server cmd/main.go
