@@ -10,3 +10,17 @@
 * Автоматически определять содержимое файла (текст или код Морзе).
 * Использовать методы из пакета, который мы для вас написали, чтобы конвертировать текст в код Морзе или наоборот.
 ```
+
+
+* Commands
+```
+# run tests locally
+go test -v -run=TestSprint6Final
+
+
+# build server ( in project root dir)
+go build -o server cmd/main.go
+./server
+
+
+```

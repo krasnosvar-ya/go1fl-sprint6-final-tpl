@@ -11,6 +11,9 @@ import (
 // Если введён обычный текст, он конвертируется в код Морзе, и наоборот.
 // Возвращает сконвертированную строку и ошибку, если ввод некорректен.
 func Convert(input string) (string, error) {
+	// Удаляем лишние пробелы и переносы строк
+	input = strings.TrimSpace(input)
+
 	if input == "" {
 		return "", fmt.Errorf("ERROR: входная строка не может быть пустой")
 	}
@@ -18,7 +21,7 @@ func Convert(input string) (string, error) {
 	if isMorseCode(input) {
 		// Конвертируем код Морзе в текст
 		text := morse.ToText(input)
-		if text == "" && len(strings.TrimSpace(input)) > 0 {
+		if text == "" && len(input) > 0 {
 			return "", fmt.Errorf("ERROR: некорректный код Морзе: %s", input)
 		}
 		return text, nil
@@ -26,7 +29,7 @@ func Convert(input string) (string, error) {
 
 	// Конвертируем текст в код Морзе
 	morseCode := morse.ToMorse(input)
-	if morseCode == "" && len(strings.TrimSpace(input)) > 0 {
+	if morseCode == "" && len(input) > 0 {
 		return "", fmt.Errorf("ERROR: не удалось конвертировать текст в код Морзе: %s", input)
 	}
 

@@ -15,16 +15,15 @@
 package handlers
 
 import (
-	"bufio"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
-	"github.com/Yandex-Practicum/go1fl-sprint6-final/internal/service"
+	"github.com/Yandex-Practicum/go1fl-sprint6-final/internal/types"
 )
 
 // отдельная функция для обработки ошибок
@@ -35,110 +34,100 @@ func check(err error) {
 
 }
 
-// Для корневого эндпоинта / нужно реализовать хендлер, который возвращает HTML из файла index.html.
+// Для корневого эндпоинта / нужно реализовать хендлер,// ViewHandler обрабатывает запрос на отображение главной страницы
 func ViewHandler(writer http.ResponseWriter, request *http.Request) {
-	html, err := template.ParseFiles("../files/index.html")
-	check(err)
-	err = html.Execute(writer, nil)
-	check(err)
+	// Получаем абсолютный путь к файлу index.html
+	tmpl := template.Must(template.ParseFiles("files/index.html"))
+	err := tmpl.Execute(writer, nil)
+	if err != nil {
+		http.Error(writer, "Internal server error", http.StatusInternalServerError)
+		log.Printf("Error executing template: %v", err)
+	}
 }
 
 // https://dev.to/coderonfleek/file-uploads-with-htmx-and-golang-57ad
 // ensureUploadDir создает директорию для загрузки, если она не существует
-func ensureUploadDir() (string, error) {
-	uploadDir := "../files/tempFiles"
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create upload directory: %v", err)
+func ensureUploadDir(uploadDir string) error {
+	// Get the absolute path to the upload directory
+	err := os.MkdirAll(uploadDir, 0755)
+	if err != nil {
+		return fmt.Errorf("failed to create upload directory: %v", err)
 	}
-	return uploadDir, nil
+	return nil
 }
 
-// handleUpload обрабатывает загружаемый файл
-func HandleUpload(w http.ResponseWriter, r *http.Request) {
-	// Устанавливаем максимальный размер загружаемого файла (10 МБ)
-	const maxUploadSize = 10 << 20 // 10 МБ
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
-	if r.Method != http.MethodPost {
-		http.Error(w, "Метод не разрешен", http.StatusMethodNotAllowed)
-		return
-	}
+// HandleUpload обрабатывает загрузку файла и конвертирует его содержимое
+func HandleUpload(s types.Service, uploadDir string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Метод не поддерживается", http.StatusMethodNotAllowed)
+			return
+		}
 
-	// Разбираем данные multipart-формы
-	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
-		http.Error(w, "Файл слишком большой. Пожалуйста, выберите файл размером не более 10 МБ", http.StatusBadRequest)
-		log.Printf("Ошибка разбора multipart-формы: %v", err)
-		return
-	}
+		// Парсим форму с файлом
+		err := r.ParseMultipartForm(10 << 20) // Максимальный размер файла 10MB
+		if err != nil {
+			http.Error(w, "Ошибка при разборе формы: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 
-	// Получаем загруженный файл из формы
-	// После получения файла из формы
-	file, handler, err := r.FormFile("myFile") // "myFile" is the name attribute of the input type="file"
-	if err != nil {
-		http.Error(w, "Ошибка получения файла", http.StatusBadRequest)
-		log.Printf("Ошибка получения файла из формы: %v", err)
-		return
-	}
-	defer file.Close()
-	// Создаем сканер для построчного чтения файла
-	scanner := bufio.NewScanner(file)
-	var firstLine string // строка для хранения содержимого файла
-	if scanner.Scan() {
-		firstLine = scanner.Text()
-	}
+		// Получаем файл из формы
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, "Ошибка при получении файла: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		defer file.Close()
 
-	if err := scanner.Err(); err != nil {
-		http.Error(w, "Ошибка чтения файла", http.StatusInternalServerError)
-		return
-	}
-	// You can now process the file, for example, print its details and content.
-	fmt.Fprintf(w, "File Name: %s\n", handler.Filename)
-	fmt.Fprintf(w, "File Size: %d bytes\n", handler.Size)
-	fmt.Fprintf(w, "MIME Header: %s\n", handler.Header.Get("Content-Type"))
+		// Читаем содержимое файла
+		content, err := io.ReadAll(file)
+		if err != nil {
+			http.Error(w, "Ошибка при чтении файла: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 
-	fmt.Fprintf(w, "File Content: %s\n", firstLine)
-	// сохраняем строку в новый файл
-	strFileAfterConvert, err := service.Convert(firstLine)
-	if err != nil {
-		http.Error(w, "Ошибка конвертации файла", http.StatusInternalServerError)
-		return
-	}
-	// Ensure upload directory exists
-	uploadDir, err := ensureUploadDir()
-	if err != nil {
-		http.Error(w, "Ошибка сервера: не удалось создать директорию для загрузки", http.StatusInternalServerError)
-		log.Printf("Ошибка создания директории для загрузки: %v", err)
-		return
-	}
+		// Выводим отладочную информацию
+		log.Printf("DEBUG: Получен файл: %s, размер: %d байт\n", header.Filename, len(content))
+		log.Printf("DEBUG: Содержимое файла (сырые байты): %v\n", content)
+		log.Printf("DEBUG: Содержимое файла (строка): %s\n", string(content))
 
-	timeString := time.Now().UTC().Format("2006-01-02-15-04-05")
-	filePath := filepath.Join(uploadDir, timeString+filepath.Ext(handler.Filename))
-	content := strFileAfterConvert
+		// Конвертируем содержимое
+		converted, err := s.Convert(string(content))
+		if err != nil {
+			log.Printf("ERROR: Ошибка при конвертации: %v\n", err)
+			http.Error(w, "Ошибка при конвертации: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 
-	// Для генерации имени файла используем текущее время
-	// filepath.Ext() используется для получения расширения файла
-	f, err := os.Create(filePath)
-	if err != nil {
-		http.Error(w, "Ошибка сервера: не удалось создать файл", http.StatusInternalServerError)
-		log.Printf("Ошибка создания файла %s: %v", filePath, err)
-		return
+		log.Printf("DEBUG: Результат конвертации: %s\n", converted)
+
+		// Создаем директорию для загрузок, если её нет
+		if err := ensureUploadDir(uploadDir); err != nil {
+			http.Error(w, "Ошибка при создании директории: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Создаем файл для сохранения результата
+		outputPath := filepath.Join(uploadDir, "converted_"+header.Filename)
+		outputFile, err := os.Create(outputPath)
+		if err != nil {
+			http.Error(w, "Ошибка при создании файла: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer outputFile.Close()
+
+		// Записываем сконвертированные данные в файл
+		_, err = outputFile.WriteString(converted)
+		if err != nil {
+			http.Error(w, "Ошибка при записи файла: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		log.Printf("DEBUG: Файл успешно сохранен: %s\n", outputPath)
+
+		// Отправляем сконвертированные данные обратно клиенту
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(converted))
 	}
-
-	// Записываем строку в файл
-	if _, err = f.WriteString(content); err != nil {
-		f.Close()
-		http.Error(w, "Ошибка сервера: не удалось записать в файл", http.StatusInternalServerError)
-		log.Printf("Ошибка записи в файл %s: %v", filePath, err)
-		return
-	}
-
-	if err := f.Close(); err != nil {
-		http.Error(w, "Ошибка сервера: не удалось закрыть файл", http.StatusInternalServerError)
-		log.Printf("Ошибка закрытия файла %s: %v", filePath, err)
-		return
-	}
-
-	log.Printf("Файл успешно сохранен в %s", filePath)
-	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "Файл успешно обработан и сохранен как: %s\n", filePath)
-	fmt.Fprintf(w, "Содержимое файла: %s\n", strFileAfterConvert)
 }

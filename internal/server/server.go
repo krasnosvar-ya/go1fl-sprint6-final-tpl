@@ -18,22 +18,25 @@ import (
 	"time"
 
 	"github.com/Yandex-Practicum/go1fl-sprint6-final/internal/handlers"
+	"github.com/Yandex-Practicum/go1fl-sprint6-final/internal/types"
 )
 
-// Структура сервера с полями для логгера и http-сервера.
+// Структура сервера с полями для логгера, http-сервера и сервиса.
 type Server struct {
 	Logger     *log.Logger
+	Service    types.Service
+	UploadDir  string
 	HTTPServer *http.Server
 }
 
 // Функция для создания HTTP-роутера и возврата экземпляра сервера.
-func NewServer(logger *log.Logger) *Server {
+func NewServer(logger *log.Logger, service types.Service, uploadDir string) *Server {
 	// Создаем новый роутер (мультиплексор)
 	router := http.NewServeMux()
 
 	// Регистрируем хендлеры в роутере.
 	router.HandleFunc("/", handlers.ViewHandler)
-	router.HandleFunc("/upload", handlers.HandleUpload)
+	router.HandleFunc("/upload", handlers.HandleUpload(service, uploadDir))
 
 	// Создаем экземпляр http.Server с настройками
 	httpServer := &http.Server{
@@ -48,6 +51,8 @@ func NewServer(logger *log.Logger) *Server {
 	// Возвращаем экземпляр структуры сервера
 	return &Server{
 		Logger:     logger,
+		Service:    service,
+		UploadDir:  uploadDir,
 		HTTPServer: httpServer,
 	}
 }
